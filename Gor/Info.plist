@@ -10,6 +10,8 @@
 			<false/>
 			<key>QLSupportedContentTypes</key>
 			<array>
+				<string>public.html</string>
+				<string>public.xhtml</string>
 				<string>public.css</string>
 				<string>public.toml</string>
 				<string>public.yaml</string>

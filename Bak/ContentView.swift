@@ -16,6 +16,10 @@ struct ContentView: View {
 
     @AppStorage("fontSize") private var fontSize: Double = 12.0
     @AppStorage("syntaxTheme") private var syntaxTheme: String = "xcode-dark"
+    @AppStorage("markdownDefaultView") private var markdownDefaultView: String = "render"
+    @AppStorage("showLineNumbers") private var showLineNumbers = false
+    @AppStorage("keyboardHelperEnabled") private var keyboardHelperEnabled = false
+    @ObservedObject private var keyboardHelper = KeyboardHelper.shared
 
     let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
@@ -26,93 +30,204 @@ struct ContentView: View {
         "shades-of-purple", "srcery", "stackoverflow-dark", "vs-dark", "vs-light", "vs2015", "xcode", "xcode-dark"
     ]
 
+    private var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
+
     var body: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 0) {
+            header
+            Form {
 
-            // MARK: - Header
-                VStack(spacing: 8) {
-                    Image(systemName: "doc.text.magnifyingglass")
-                        .font(.system(size: 56))
-                        .foregroundStyle(.tint)
-                    Text("Bak")
-                        .font(.largeTitle.bold())
-                    Text("Quick Look Extension for Source Files")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-
-
-                // MARK: - Status
-                GroupBox {
-
-                    Spacer()
-                    HStack() {
-                        Label("Quick Look Extension", systemImage: "puzzlepiece.extension")
-                        Spacer()
-                        if isExtensionActive {
-                            Label("Active", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
-                        } else {
-                            Label("Disabled", systemImage: "xmark.circle.fill")
-                                .foregroundStyle(.red)
-                        }
-                    }.padding(.horizontal, 10).padding(.vertical, 2)
-
-                    Divider()
-
-                    VStack(alignment: .center, spacing: 12) {
-                        Text("If previews stop working, reset the Quick Look cache.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Button(action: resetCache) {
-                            Label("Reset Cache", systemImage: "arrow.clockwise")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .focusable(false)
-                        .padding(.bottom, 10)
-
-                        if !cacheResetStatus.isEmpty {
-                            Text(cacheResetStatus)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .transition(.opacity)
-                        }
+                // MARK: Extension
+                Section {
+                    LabeledContent {
+                        StatusBadge(isOn: isExtensionActive, onText: "Active", offText: "Disabled")
+                    } label: {
+                        Label("Quick Look extension", systemImage: "eye")
                     }
-                    .frame(maxWidth: .infinity, alignment: .center)
-                }
 
-                // MARK: - Preferences
-                GroupBox(label: Text("Preferences").font(.headline)) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("Font Size: \(Int(fontSize))")
-                            Slider(value: $fontSize, in: 8...36, step: 1)
-                            .focusable(false)
+                    LabeledContent {
+                        HStack(spacing: 8) {
+                            if !cacheResetStatus.isEmpty {
+                                Text(cacheResetStatus)
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                                    .transition(.opacity)
+                            }
+                            Button("Reset", action: resetCache)
+                                .focusable(false)
                         }
+                    } label: {
+                        Label("Quick Look cache", systemImage: "arrow.clockwise")
+                        Text("Use this if previews stop updating.")
+                    }
 
-                        HStack {
-                            Text("Theme:")
-                            Picker("", selection: $syntaxTheme) {
-                                ForEach(syntaxThemes, id: \.self) { theme in
-                                    Text(theme).tag(theme)
+                    if !isExtensionActive {
+                        LabeledContent {
+                            Button("Open Settings…") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.ExtensionsPreferences") {
+                                    NSWorkspace.shared.open(url)
                                 }
                             }
                             .focusable(false)
+                        } label: {
+                            Label("Turn on Gor", systemImage: "puzzlepiece.extension")
+                            Text("General → Login Items & Extensions → Quick Look")
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                } header: {
+                    Text("Extension")
                 }
+
+                // MARK: Appearance
+                Section("Appearance") {
+                    Picker(selection: $syntaxTheme) {
+                        ForEach(syntaxThemes, id: \.self) { theme in
+                            Text(theme).tag(theme)
+                        }
+                    } label: {
+                        Label("Theme", systemImage: "paintpalette")
+                    }
+                    .focusable(false)
+
+                    LabeledContent {
+                        HStack(spacing: 10) {
+                            Slider(value: $fontSize, in: 8...36, step: 1)
+                                .frame(width: 150)
+                                .focusable(false)
+                            Text("\(Int(fontSize)) pt")
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .frame(width: 40, alignment: .trailing)
+                        }
+                    } label: {
+                        Label("Font size", systemImage: "textformat.size")
+                    }
+
+                    Toggle(isOn: $showLineNumbers) {
+                        Label("Line numbers", systemImage: "list.number")
+                    }
+                    .focusable(false)
+                }
+
+                // MARK: Markdown
+                Section("Markdown") {
+                    Picker(selection: $markdownDefaultView) {
+                        Text("Rendered").tag("render")
+                        Text("Code").tag("code")
+                    } label: {
+                        Label("Opens as", systemImage: "doc.richtext")
+                    }
+                    .pickerStyle(.segmented)
+                    .focusable(false)
+                }
+
+                // MARK: Search
+                Section {
+                    Toggle(isOn: $keyboardHelperEnabled) {
+                        Label("Enable Search", systemImage: "magnifyingglass")
+                        Text("Adds a search button to previews. ⌘F and typing go to the preview instead of Finder.")
+                    }
+                    .focusable(false)
+                    .onChange(of: keyboardHelperEnabled) { _, enabled in
+                        if enabled { keyboardHelper.start() } else { keyboardHelper.stop() }
+                    }
+
+                    if keyboardHelperEnabled {
+                        LabeledContent {
+                            if keyboardHelper.isTrusted {
+                                StatusBadge(isOn: true, onText: "Granted", offText: "")
+                            } else {
+                                Button("Grant Access…") { keyboardHelper.requestAccess() }
+                                    .focusable(false)
+                            }
+                        } label: {
+                            Label("Accessibility", systemImage: "hand.raised")
+                        }
+
+                        LabeledContent {
+                            StatusBadge(
+                                isOn: keyboardHelper.isRunning,
+                                onText: keyboardHelper.hasSeenPreview ? "Linked" : "Running",
+                                offText: "Not running"
+                            )
+                        } label: {
+                            Label("Keyboard helper", systemImage: "bolt.horizontal")
+                            if keyboardHelper.isTrusted && !keyboardHelper.isRunning {
+                                Text("After updating Bak, remove it from Privacy & Security → Accessibility with −, then add it again.")
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+
+                        Toggle(isOn: $launchAtLogin) {
+                            Label("Open Bak at login", systemImage: "power")
+                            Text("Bak stays in the menu bar so ⌘F keeps working.")
+                        }
+                        .focusable(false)
+                        .onChange(of: launchAtLogin) { _, enabled in
+                            setLaunchAtLogin(enabled)
+                        }
+                    }
+                } header: {
+                    Text("Search")
+                }
+            }
+            .formStyle(.grouped)
         }
-        .padding(24)
-        .frame(width: 400)
+        .frame(width: 480, height: 720)
         .onAppear {
             launchAtLogin = SMAppService.mainApp.status == .enabled
             checkExtensionStatus()
         }
         .onReceive(timer) { _ in
             checkExtensionStatus()
+            // Pick up a freshly granted Accessibility permission without restarting Bak.
+            keyboardHelper.refreshTrust()
+            if keyboardHelperEnabled && keyboardHelper.isTrusted && !keyboardHelper.isRunning {
+                keyboardHelper.start()
+            }
         }
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        VStack(spacing: 6) {
+            Image("BakLogo")
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 104, height: 104)
+                .shadow(color: .black.opacity(0.25), radius: 10, y: 5)
+                .padding(.bottom, 6)
+            Text("Bak.Gör")
+                .font(.system(.title, design: .rounded, weight: .bold))
+            Text("Quick Look for source code")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            if !appVersion.isEmpty {
+                Text("Version \(appVersion)")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 34)
+        .padding(.bottom, 4)
+    }
+
+    private func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            print("Launch at login change failed: \(error)")
+        }
+        launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 
     private func resetCache() {
@@ -123,11 +238,11 @@ struct ContentView: View {
             try task.run()
             task.waitUntilExit()
             withAnimation {
-                cacheResetStatus = task.terminationStatus == 0 ? "Cache reset ✅" : "Failed ❌"
+                cacheResetStatus = task.terminationStatus == 0 ? "Done" : "Failed"
             }
             checkExtensionStatus()
         } catch {
-            withAnimation { cacheResetStatus = "Failed ❌" }
+            withAnimation { cacheResetStatus = "Failed" }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             withAnimation { cacheResetStatus = "" }
@@ -174,4 +289,24 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
+}
+
+/// Small coloured status pill (green when on, red when off).
+private struct StatusBadge: View {
+    let isOn: Bool
+    let onText: String
+    let offText: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(isOn ? Color.green : Color.red)
+                .frame(width: 7, height: 7)
+            Text(isOn ? onText : offText)
+                .font(.callout)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 3)
+        .background((isOn ? Color.green : Color.red).opacity(0.14), in: Capsule())
+    }
 }
